@@ -154,6 +154,8 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version-file: ${{ inputs.go-version-file }}
+          # No module cache: its save after the job hung on the self-hosted runner after goreleaser had published (kanban v2.0.0, 30 Nov), as in test.yml.
+          cache: false
 
       # The Node the build needs, as given or as the product's own command reads it from its one home.
       - id: node
