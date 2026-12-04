@@ -213,6 +213,8 @@ jobs:
       # for exactly this tag, and logo.svg from the repository's root (constitution card KBN-20261203-1704). A product
       # without help as data releases as before.
       - if: steps.plan.outputs.tag != '' && inputs.build == 'goreleaser'
+        # The release is published already: nothing here may turn it red or hold back its image.
+        continue-on-error: true
         uses: nayweelabs/.github/.github/actions/help-assets@main
         with:
           tag: ${{ steps.plan.outputs.tag }}
