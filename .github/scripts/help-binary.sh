@@ -10,6 +10,7 @@ case "$arch" in
   x86_64) arch=amd64 ;;
   aarch64) arch=arm64 ;;
 esac
-[ -f "$dist/artifacts.json" ] || exit 0
+[ -f "$dist/artifacts.json" ] && command -v jq >/dev/null || exit 0
+# A list that cannot be read names no binary, so help-assets.sh says why instead of failing the release.
 jq -r --arg os "$os" --arg arch "$arch" \
-  '[.[] | select(.type == "Binary" and .goos == $os and .goarch == $arch)][0].path // empty' "$dist/artifacts.json"
+  '[.[] | select(.type == "Binary" and .goos == $os and .goarch == $arch)][0].path // empty' "$dist/artifacts.json" 2>/dev/null || true
