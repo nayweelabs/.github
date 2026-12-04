@@ -1,0 +1,63 @@
+name: help-assets
+
+# An earlier release becomes a version on docs.naywee.com: its own linux binary, from its release's archive, answers
+# help -o json, and help.json (with logo.svg from that tag's root) is attached to it. The release step does the same
+# for every new release; this is the one process for an old one. Called by a product's own help-assets.yml.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The release to attach help.json to, vX.Y.Z."
+        type: string
+        required: true
+      help:
+        description: "The help words after the binary, as hubman's catalog gives them; -o json is added."
+        type: string
+        default: help
+      archive:
+        description: "The release's archive holding the linux/amd64 binary, as a pattern."
+        type: string
+        default: "*_linux_amd64.tar.gz"
+      binary:
+        description: "The binary's name in the archive. Empty, the archive's only program."
+        type: string
+        default: ""
+
+jobs:
+  attach:
+    name: github · help-assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # The tag's own tree, for the logo.svg it had.
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - id: bin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ARCHIVE: ${{ inputs.archive }}
+          BINARY: ${{ inputs.binary }}
+        run: |
+          dir="$RUNNER_TEMP/release"
+          mkdir -p "$dir"
+          if ! gh release download "$TAG" -p "$ARCHIVE" -D "$dir"; then
+            echo "help-assets: $TAG has no archive $ARCHIVE"
+            exit 0
+          fi
+          for a in "$dir"/*.tar.gz; do tar -xzf "$a" -C "$dir"; done
+          if [ -n "$BINARY" ]; then
+            path=$(find "$dir" -type f -name "$BINARY" | head -n 1)
+          else
+            path=$(find "$dir" -type f -perm -u+x ! -name '*.tar.gz' | head -n 1)
+          fi
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+      - uses: nayweelabs/.github/.github/actions/help-assets@main
+        with:
+          tag: ${{ inputs.tag }}
+          binary: ${{ steps.bin.outputs.path }}
+          help: ${{ inputs.help }}
+          dist: none
