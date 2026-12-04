@@ -9,6 +9,14 @@ on:
         description: The release to attach help.json to, vX.Y.Z
         type: string
         required: true
+      help:
+        description: The help words after the binary, as hubman's catalog gives them (nw-hubman's are "product help")
+        type: string
+        default: help
+      binary:
+        description: The binary's name in the archive; needed when it holds more than one program
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -20,3 +28,5 @@ jobs:
     uses: nayweelabs/.github/.github/workflows/help-assets.yml@main
     with:
       tag: ${{ inputs.tag }}
+      help: ${{ inputs.help }}
+      binary: ${{ inputs.binary }}

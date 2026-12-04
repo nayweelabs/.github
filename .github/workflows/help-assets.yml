@@ -19,7 +19,7 @@ on:
         type: string
         default: "*_linux_amd64.tar.gz"
       binary:
-        description: "The binary's name in the archive. Empty, the archive's only program."
+        description: "The binary's name in the archive. Empty, the archive's only program (an ELF executable); with more than one, give it."
         type: string
         default: ""
 
@@ -35,6 +35,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
       - id: bin
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,11 +51,16 @@ jobs:
           fi
           for a in "$dir"/*.tar.gz; do tar -xzf "$a" -C "$dir"; done
           if [ -n "$BINARY" ]; then
-            path=$(find "$dir" -type f -name "$BINARY" | head -n 1)
+            mapfile -t found < <(find "$dir" -type f -name "$BINARY")
           else
-            path=$(find "$dir" -type f -perm -u+x ! -name '*.tar.gz' | head -n 1)
+            # Only programs: an ELF executable, never a script or a completion file that happens to be executable.
+            mapfile -t found < <(find "$dir" -type f -perm -u+x ! -name '*.tar.gz' -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print)
           fi
-          echo "path=$path" >> "$GITHUB_OUTPUT"
+          if [ "${#found[@]}" -ne 1 ]; then
+            echo "help-assets: ${#found[@]} programs in $TAG's archive match; give binary"
+            exit 0
+          fi
+          echo "path=${found[0]}" >> "$GITHUB_OUTPUT"
       - uses: nayweelabs/.github/.github/actions/help-assets@main
         with:
           tag: ${{ inputs.tag }}
