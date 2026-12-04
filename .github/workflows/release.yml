@@ -48,6 +48,10 @@ on:
         description: "A build argument that receives the tag, so the binary in the image can print it (V-5). Empty: none."
         type: string
         default: ""
+      help:
+        description: "The help words after the binary, as hubman's catalog gives them; -o json is added for help.json (docs.naywee.com)."
+        type: string
+        default: help
       runner:
         description: "Where this release runs: local (the org's own eg-linux runner) or github. Empty: the RELEASE_RUNNER variable, else github."
         type: string
@@ -204,6 +208,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GORELEASER_CURRENT_TAG: ${{ steps.plan.outputs.tag }}
+
+      # docs.naywee.com draws each version's pages from its release's help.json: the help of the binary just built,
+      # for exactly this tag, and logo.svg from the repository's root (constitution card KBN-20261203-1704). A product
+      # without help as data releases as before.
+      - if: steps.plan.outputs.tag != '' && inputs.build == 'goreleaser'
+        # The release is published already: nothing here may turn it red or hold back its image.
+        continue-on-error: true
+        uses: nayweelabs/.github/.github/actions/help-assets@main
+        with:
+          tag: ${{ steps.plan.outputs.tag }}
+          help: ${{ inputs.help }}
 
       - name: script
         if: steps.plan.outputs.tag != '' && inputs.build == 'script'

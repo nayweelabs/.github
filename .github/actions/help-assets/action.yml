@@ -1,0 +1,57 @@
+name: help-assets
+description: Attach the product's help as data (help.json) and its logo.svg to a release, for docs.naywee.com.
+
+inputs:
+  tag:
+    description: The release tag, vX.Y.Z or vX.Y.Z-rc.N.
+    required: true
+  binary:
+    description: The product's binary to ask. Empty, the one goreleaser built in dist for this machine.
+    default: ""
+  help:
+    description: The help words after the binary, as hubman's catalog gives them; -o json is added.
+    default: help
+  dist:
+    description: The folder goreleaser wrote, read when binary is empty.
+    default: dist
+
+runs:
+  using: composite
+  steps:
+    # The action is downloaded with its whole repository, so the scripts sit two folders up. help.json only for help
+    # of exactly this tag; logo.svg from the repository's root when the product has one. A product without either
+    # releases as before: nothing here fails the release, which is published already.
+    - shell: bash
+      env:
+        TAG: ${{ inputs.tag }}
+        BINARY: ${{ inputs.binary }}
+        HELP: ${{ inputs.help }}
+        DIST: ${{ inputs.dist }}
+        SCRIPTS: ${{ github.action_path }}/../../scripts
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        bin="$BINARY"
+        [ -n "$bin" ] || bin=$(bash "$SCRIPTS/help-binary.sh" "$DIST") || bin=""
+        # help.json is written outside the checkout, so only what help-assets.sh checked is ever attached.
+        out="$RUNNER_TEMP/help-assets/help.json"
+        mkdir -p "${out%/*}"
+        rm -f "$out"
+        set -f
+        read -ra words <<< "$HELP"
+        set +f
+        files=()
+        if [ -z "$bin" ]; then
+          echo "help-assets: no help.json for $TAG: no binary for this machine in $DIST"
+        else
+          OUT="$out" bash "$SCRIPTS/help-assets.sh" "$TAG" "$bin" "${words[@]}" || true
+          [ ! -f "$out" ] || files+=("$out")
+        fi
+        if [ -f logo.svg ]; then files+=(logo.svg); else echo "help-assets: no logo.svg at the repository's root"; fi
+        if [ "${#files[@]}" -gt 0 ]; then
+          if gh release upload "$TAG" "${files[@]}" --clobber; then
+            echo "help-assets: attached $(basename -a "${files[@]}" | paste -sd, -) to $TAG" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::help-assets: not attached to $TAG; run the help-assets workflow for $TAG to try again"
+            echo "help-assets: **not attached** to $TAG; run the help-assets workflow for $TAG" >> "$GITHUB_STEP_SUMMARY"
+          fi
+        fi

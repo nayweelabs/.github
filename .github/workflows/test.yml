@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - run: bash .github/scripts/next-version_test.sh
       - run: bash .github/scripts/image-tags_test.sh
+      - run: bash .github/scripts/help-assets_test.sh
 
   # A workspace an earlier job left sparse, as an own runner keeps it: after unsparse, actions/checkout fills the whole tree.
   unsparse:
