@@ -48,10 +48,23 @@ The script is `.github/scripts/next-version.sh`. Test it with `bash .github/scri
 | `image-name` | `ghcr.io/<owner>/<repo>` | The image, registry and owner included: the one setting that names it. Left empty, it follows the repository, so a renamed org or repository renames the image with nothing to edit |
 | `image-target` | `run` | The Dockerfile target the image is built from |
 | `image-version-arg` | | A build argument that receives the tag, so the binary in the image prints it (V-5) |
+| `help` | `help` | The help words after the binary, as hubman's catalog gives them, for `help.json` (below); `-o json` is added |
 
 Secret: `GO_PRIVATE_TOKEN`, optional. A read-only token (Contents: read) for the org's private Go modules, such as ui-kit and mankit; it is an org secret, passed with `secrets: inherit`. With it, `go` and goreleaser fetch `github.com/ElderlyGate/*` over HTTPS (`GOPRIVATE` is set). Without it, a product that imports a private module fails to build.
 
 Outputs: `version`, the tag that was released, or empty; `image`, the image pushed without a tag, or empty.
+
+## help.json and logo.svg
+
+docs.naywee.com draws each version's pages from its release's `help.json`. With `build: goreleaser`, after the release is published, the step `.github/actions/help-assets`:
+
+1. takes the binary goreleaser built for the machine the release runs on (`dist/artifacts.json`);
+2. runs `<binary> <help> -o json`, and keeps the output only if it is help (`kind: Help`) whose version is this tag;
+3. attaches it to the release as `help.json`, and `logo.svg` from the repository's root when the product has one.
+
+A product that gives no help as data, or help of another version, releases as before: the log says why, and nothing fails. The rules are `.github/scripts/help-assets.sh` and `help-binary.sh`; test them with `bash .github/scripts/help-assets_test.sh`.
+
+An earlier release gets its `help.json` the same way, from its own linux/amd64 archive: copy `templates/help-assets.yml` into the product, then Actions › help-assets › Run workflow with the tag. It calls `.github/workflows/help-assets.yml`. Deleting the asset takes that version off the site.
 
 ## The image
 
