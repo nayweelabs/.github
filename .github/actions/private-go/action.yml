@@ -11,7 +11,7 @@ inputs:
     description: The app's private key; the org secret NW_READ_APP_KEY.
     required: true
   repositories:
-    description: The repositories the token may read, comma or newline separated, without the owner. Required: no list, no token.
+    description: "The repositories the token may read, comma or newline separated, without the owner. Required: no list, no token."
     required: true
 
 outputs:
