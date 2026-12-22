@@ -1,0 +1,46 @@
+name: private-go
+description: Let this job's go, git and Docker build read the org's private repositories, with a short-lived token from the org's read-only GitHub App.
+
+# The owner's choice (22 Dec): every repository is private, so a private product reading a private library is normal.
+# An org-owned app gives each job its own token, read-only and gone at the job's end; no personal token is stored.
+inputs:
+  app-id:
+    description: The app's ID; the org variable NW_READ_APP_ID.
+    required: true
+  private-key:
+    description: The app's private key; the org secret NW_READ_APP_KEY.
+    required: true
+  repositories:
+    description: The repositories the token may read, comma or newline separated, without the owner. Empty, every repository the app is installed on.
+    default: ""
+
+outputs:
+  token:
+    description: The token, for a Docker build secret (gotoken). Masked in logs; revoked when the job ends.
+    value: ${{ steps.app.outputs.token }}
+
+runs:
+  using: composite
+  steps:
+    # Its post step revokes the token when the job ends, pass or fail.
+    - id: app
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        owner: nayweelabs
+        repositories: ${{ inputs.repositories }}
+        permission-contents: read
+    # Through the job's environment only: an own runner keeps its home and workspace, so nothing goes into a git config file.
+    # GOPRIVATE also skips the checksum database (GONOSUMDB) and the proxy for go.naywee.com; go.sum still checks every module.
+    - shell: bash
+      env:
+        TOKEN: ${{ steps.app.outputs.token }}
+      run: |
+        n=${GIT_CONFIG_COUNT:-0}
+        {
+          echo "GOPRIVATE=${GOPRIVATE:+$GOPRIVATE,}go.naywee.com"
+          echo "GIT_CONFIG_KEY_$n=url.https://x-access-token:${TOKEN}@github.com/nayweelabs/.insteadOf"
+          echo "GIT_CONFIG_VALUE_$n=https://github.com/nayweelabs/"
+          echo "GIT_CONFIG_COUNT=$((n + 1))"
+        } >> "$GITHUB_ENV"
