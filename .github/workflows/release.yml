@@ -52,6 +52,10 @@ on:
         description: "The help words after the binary, as hubman's catalog gives them; -o json is added for help.json (docs.naywee.com)."
         type: string
         default: help
+      private-repos:
+        description: "The org's private repositories the build reads, comma separated, without the owner (rule-kit). Empty: no token is minted and no private repository is read."
+        type: string
+        default: ""
       runner:
         description: "Where this release runs: local (the org's own eg-linux runner) or github. Empty: the RELEASE_RUNNER variable, else github."
         type: string
@@ -59,6 +63,9 @@ on:
     secrets:
       GO_PRIVATE_TOKEN:
         description: "Read-only token for the org's private Go modules (ui-kit, mankit). Pass it with secrets: inherit."
+        required: false
+      NW_READ_APP_KEY:
+        description: "The org's read-only app key, with the variable NW_READ_APP_ID: a short-lived token for the org's private repositories (.github/actions/private-go). Pass it by name, with private-repos."
         required: false
     outputs:
       version:
@@ -91,6 +98,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GOPRIVATE: github.com/ElderlyGate/*
+      # Only whether the key exists: the key itself goes into the one token step's with: and nowhere else.
+      HAS_READ_KEY: ${{ secrets.NW_READ_APP_KEY != '' }}
       BUILD: ${{ inputs.build }}
       RC: ${{ inputs.rc }}
     steps:
@@ -112,6 +121,17 @@ jobs:
               echo "GIT_CONFIG_VALUE_0=https://github.com/ElderlyGate/"
             } >> "$GITHUB_ENV"
           fi
+      # The org's private repositories, through the read-only app, when the caller passes its key.
+      - if: inputs.private-repos != '' && env.HAS_READ_KEY != 'true'
+        run: |
+          echo "::error::NW_READ_APP_KEY is not available (public repository or fork): the private repositories cannot be read"
+          exit 1
+      - if: inputs.private-repos != '' && env.HAS_READ_KEY == 'true'
+        uses: nayweelabs/.github/.github/actions/private-go@main
+        with:
+          app-id: ${{ vars.NW_READ_APP_ID }}
+          private-key: ${{ secrets.NW_READ_APP_KEY }}
+          repositories: ${{ inputs.private-repos }}
 
       - id: next
         uses: nayweelabs/.github/.github/actions/next-version@main
@@ -250,6 +270,9 @@ jobs:
     # No permissions here: asking for packages: write would fail every caller that does not grant it, image or not. The caller's job grants it.
     outputs:
       name: ${{ steps.image.outputs.name }}
+    # Only whether the key exists, never the key.
+    env:
+      HAS_READ_KEY: ${{ secrets.NW_READ_APP_KEY != '' }}
     steps:
       # The released commit, as its tag names it.
       # An earlier job on an own runner may have left this workspace sparse (another product's job, a sparse checkout).
@@ -257,6 +280,17 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: refs/tags/${{ needs.release.outputs.version }}
+      - if: inputs.private-repos != '' && env.HAS_READ_KEY != 'true'
+        run: |
+          echo "::error::NW_READ_APP_KEY is not available (public repository or fork): the private repositories cannot be read"
+          exit 1
+      - id: go
+        if: inputs.private-repos != '' && env.HAS_READ_KEY == 'true'
+        uses: nayweelabs/.github/.github/actions/private-go@main
+        with:
+          app-id: ${{ vars.NW_READ_APP_ID }}
+          private-key: ${{ secrets.NW_READ_APP_KEY }}
+          repositories: ${{ inputs.private-repos }}
       - id: image
         uses: nayweelabs/.github/.github/actions/image@main
         with:
@@ -264,3 +298,4 @@ jobs:
           name: ${{ inputs.image-name }}
           target: ${{ inputs.image-target }}
           version-arg: ${{ inputs.image-version-arg }}
+          go-token: ${{ steps.go.outputs.token }}

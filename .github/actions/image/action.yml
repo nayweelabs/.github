@@ -20,6 +20,9 @@ inputs:
   push:
     description: Push to the registry; false builds only, as the tests do.
     default: "true"
+  go-token:
+    description: A token for the org's private repositories, given to the build as the secret gotoken (the private-go action's output). Empty, none.
+    default: ""
 
 outputs:
   name:
@@ -65,5 +68,7 @@ runs:
           org.opencontainers.image.revision=${{ github.sha }}
           org.opencontainers.image.version=${{ inputs.tag }}
         push: ${{ inputs.push == 'true' }}
+        # A build secret, never a build argument, so the token stays out of the image and its history.
+        secrets: ${{ inputs.go-token && format('gotoken={0}', inputs.go-token) || '' }}
         cache-from: type=gha
         cache-to: type=gha,mode=max
