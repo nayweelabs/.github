@@ -60,6 +60,9 @@ on:
       GO_PRIVATE_TOKEN:
         description: "Read-only token for the org's private Go modules (ui-kit, mankit). Pass it with secrets: inherit."
         required: false
+      NW_READ_APP_KEY:
+        description: "The org's read-only app key, with the variable NW_READ_APP_ID: a short-lived token for the org's private repositories (.github/actions/private-go). Pass it with secrets: inherit."
+        required: false
     outputs:
       version:
         description: "The tag that was released, or empty."
@@ -91,6 +94,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GOPRIVATE: github.com/ElderlyGate/*
+      # Read in the steps' if, where secrets cannot be.
+      NW_READ_APP_KEY: ${{ secrets.NW_READ_APP_KEY }}
       BUILD: ${{ inputs.build }}
       RC: ${{ inputs.rc }}
     steps:
@@ -112,6 +117,12 @@ jobs:
               echo "GIT_CONFIG_VALUE_0=https://github.com/ElderlyGate/"
             } >> "$GITHUB_ENV"
           fi
+      # The org's private repositories, through the read-only app, when the caller passes its key.
+      - if: env.NW_READ_APP_KEY != ''
+        uses: nayweelabs/.github/.github/actions/private-go@main
+        with:
+          app-id: ${{ vars.NW_READ_APP_ID }}
+          private-key: ${{ env.NW_READ_APP_KEY }}
 
       - id: next
         uses: nayweelabs/.github/.github/actions/next-version@main
@@ -250,6 +261,9 @@ jobs:
     # No permissions here: asking for packages: write would fail every caller that does not grant it, image or not. The caller's job grants it.
     outputs:
       name: ${{ steps.image.outputs.name }}
+    # Read in the steps' if, where secrets cannot be.
+    env:
+      NW_READ_APP_KEY: ${{ secrets.NW_READ_APP_KEY }}
     steps:
       # The released commit, as its tag names it.
       # An earlier job on an own runner may have left this workspace sparse (another product's job, a sparse checkout).
@@ -257,6 +271,12 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: refs/tags/${{ needs.release.outputs.version }}
+      - id: go
+        if: env.NW_READ_APP_KEY != ''
+        uses: nayweelabs/.github/.github/actions/private-go@main
+        with:
+          app-id: ${{ vars.NW_READ_APP_ID }}
+          private-key: ${{ env.NW_READ_APP_KEY }}
       - id: image
         uses: nayweelabs/.github/.github/actions/image@main
         with:
@@ -264,3 +284,4 @@ jobs:
           name: ${{ inputs.image-name }}
           target: ${{ inputs.image-target }}
           version-arg: ${{ inputs.image-version-arg }}
+          go-token: ${{ steps.go.outputs.token }}
