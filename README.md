@@ -52,7 +52,7 @@ The script is `.github/scripts/next-version.sh`. Test it with `bash .github/scri
 
 Secret: `GO_PRIVATE_TOKEN`, optional. A read-only token (Contents: read) for the org's private Go modules, such as ui-kit and mankit; it is an org secret, passed with `secrets: inherit`. With it, `go` and goreleaser fetch `github.com/ElderlyGate/*` over HTTPS (`GOPRIVATE` is set). Without it, a product that imports a private module fails to build.
 
-Secret: `NW_READ_APP_KEY`, optional, with the variable `NW_READ_APP_ID`. The org's read-only app (below, private-go): both the release and the image job read the org's private repositories with a token that lives for the job only.
+Secret: `NW_READ_APP_KEY`, optional, with the variable `NW_READ_APP_CLIENT_ID`. The org's read-only app (below, private-go): both the release and the image job read the org's private repositories with a token that lives for the job only.
 
 Outputs: `version`, the tag that was released, or empty; `image`, the image pushed without a tag, or empty.
 
@@ -78,7 +78,7 @@ A new org package is private by GitHub's default; check it on the package page a
 
 ## Private repositories: private-go
 
-Every repository of the org is private (owner, 22 Dec), so a private product reading a private Go library, such as `go.naywee.com/rule-kit`, is normal. CI and Docker builds read them through an org-owned GitHub App with short-lived tokens, never a personal token: the app has Contents read-only and is installed on the private repositories that are read. The org variable `NW_READ_APP_ID` names it and the org secret `NW_READ_APP_KEY` (private repositories only) holds its key.
+Every repository of the org is private (owner, 22 Dec), so a private product reading a private Go library, such as `go.naywee.com/rule-kit`, is normal. CI and Docker builds read them through an org-owned GitHub App with short-lived tokens, never a personal token: the app has Contents read-only and is installed on the private repositories that are read. The org variable `NW_READ_APP_CLIENT_ID` names it and the org secret `NW_READ_APP_KEY` (private repositories only) holds its key.
 
 The action `.github/actions/private-go`:
 
@@ -89,7 +89,7 @@ The action `.github/actions/private-go`:
 
 | Input | Default | What it does |
 |---|---|---|
-| `app-id` | | The app's ID: `${{ vars.NW_READ_APP_ID }}`. Required |
+| `client-id` | | The app's Client ID: `${{ vars.NW_READ_APP_CLIENT_ID }}`. Required |
 | `private-key` | | The app's key: `${{ secrets.NW_READ_APP_KEY }}`. Required |
 | `repositories` | every repository the app is installed on | The repositories the token may read, comma separated, without the owner |
 
@@ -98,7 +98,7 @@ In a job that builds Go:
 ```yaml
 - uses: nayweelabs/.github/.github/actions/private-go@main
   with:
-    app-id: ${{ vars.NW_READ_APP_ID }}
+    client-id: ${{ vars.NW_READ_APP_CLIENT_ID }}
     private-key: ${{ secrets.NW_READ_APP_KEY }}
     repositories: some-library
 - uses: actions/setup-go@v6
@@ -111,7 +111,7 @@ In a Docker build, the token goes in as a build secret, never a build argument, 
 - id: go
   uses: nayweelabs/.github/.github/actions/private-go@main
   with:
-    app-id: ${{ vars.NW_READ_APP_ID }}
+    client-id: ${{ vars.NW_READ_APP_CLIENT_ID }}
     private-key: ${{ secrets.NW_READ_APP_KEY }}
 - uses: docker/build-push-action@<sha>
   with:
