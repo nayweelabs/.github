@@ -65,7 +65,7 @@ on:
         description: "Read-only token for the org's private Go modules (ui-kit, mankit). Pass it with secrets: inherit."
         required: false
       NW_READ_APP_KEY:
-        description: "The org's read-only app key, with the variable NW_READ_APP_ID: a short-lived token for the org's private repositories (.github/actions/private-go). Pass it by name, with private-repos."
+        description: "The org's read-only app key, with the variable NW_READ_APP_CLIENT_ID: a short-lived token for the org's private repositories (.github/actions/private-go). Pass it by name, with private-repos."
         required: false
     outputs:
       version:
@@ -129,7 +129,7 @@ jobs:
       - if: inputs.private-repos != '' && env.HAS_READ_KEY == 'true'
         uses: nayweelabs/.github/.github/actions/private-go@main
         with:
-          app-id: ${{ vars.NW_READ_APP_ID }}
+          client-id: ${{ vars.NW_READ_APP_CLIENT_ID }}
           private-key: ${{ secrets.NW_READ_APP_KEY }}
           repositories: ${{ inputs.private-repos }}
 
@@ -288,7 +288,7 @@ jobs:
         if: inputs.private-repos != '' && env.HAS_READ_KEY == 'true'
         uses: nayweelabs/.github/.github/actions/private-go@main
         with:
-          app-id: ${{ vars.NW_READ_APP_ID }}
+          client-id: ${{ vars.NW_READ_APP_CLIENT_ID }}
           private-key: ${{ secrets.NW_READ_APP_KEY }}
           repositories: ${{ inputs.private-repos }}
       - id: image
