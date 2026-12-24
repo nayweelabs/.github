@@ -112,7 +112,7 @@ func TestCheckFailsANewRuleDatedBeforeTheBase(t *testing.T) {
 	base := file("- **V-1** 2026-10-27 · Words.")
 	head := file("- **V-1** 2026-10-27 · Words.", "- **V-2** 2026-10-30 · New.", "- **V-3** 2026-11-01 · New.")
 	expectProblems(t, Check(base, "2026-11-01", head, today),
-		"constitution/tech-stack.md:2: V-2 is new but dated 2026-10-30, before the base day 2026-11-01")
+		"constitution/tech-stack.md:2: V-2 is new but dated 2026-10-30, before the base's last commit on 2026-11-01")
 }
 
 func TestCheckReportsBoldIDsThatAreNotRules(t *testing.T) {

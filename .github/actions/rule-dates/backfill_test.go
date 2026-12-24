@@ -65,6 +65,11 @@ func TestApplyDatesKnownRulesAndReportsTheRest(t *testing.T) {
 // TestBackfillThenCheckOnARealRepository runs both commands the way CI and the owner do.
 func TestBackfillThenCheckOnARealRepository(t *testing.T) {
 	dir := t.TempDir()
+	// The git that run() starts reads no config of the real HOME either.
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, "gitconfig"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	gitIn := func(date string, args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", args...)
@@ -111,7 +116,7 @@ func TestBackfillThenCheckOnARealRepository(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "constitution", "tech-stack.md"), append(b, "- **P-3** 2026-10-28 · Three.\n"...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code := run([]string{"check", "-base", "HEAD", "-today", "2026-11-03"}, dir, &out, &out); code != 1 || !strings.Contains(out.String(), "before the base day 2026-10-29") {
+	if code := run([]string{"check", "-base", "HEAD", "-today", "2026-11-03"}, dir, &out, &out); code != 1 || !strings.Contains(out.String(), "before the base's last commit on 2026-10-29") {
 		t.Fatalf("check of a backdated new rule exit %d: %s", code, out.String())
 	}
 	if err := os.WriteFile(filepath.Join(dir, "constitution", "tech-stack.md"), []byte(strings.Replace(string(b), "Two.", "Two, new.", 1)), 0o644); err != nil {

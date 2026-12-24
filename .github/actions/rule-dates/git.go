@@ -108,6 +108,30 @@ func CommitDay(dir, rev string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
+// KnownIDs lists the rule IDs at every ref matching refPatterns but exclude; no match means none is known.
+func KnownIDs(dir string, refPatterns []string, exclude string, patterns []string) ([]string, error) {
+	if len(refPatterns) == 0 {
+		return nil, nil
+	}
+	out, err := git(dir, append([]string{"for-each-ref", "--format=%(refname)"}, refPatterns...)...)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, ref := range strings.Fields(out) {
+		if ref == exclude {
+			continue
+		}
+		files, err := RevFiles(dir, ref, patterns)
+		if err != nil {
+			return nil, err
+		}
+		rules, _ := index(files)
+		ids = append(ids, sortedIDs(rules)...)
+	}
+	return ids, nil
+}
+
 // sortedPaths gives the paths of files in a stable order.
 func sortedPaths(files Files) []string {
 	paths := make([]string, 0, len(files))

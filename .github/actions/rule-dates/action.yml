@@ -8,8 +8,11 @@ inputs:
   base:
     description: The revision to compare with, a pull request's base or a push's before. Empty or all zeros checks the dates only.
     default: ""
-  head:
-    description: A pull request's head sha; a new rule is then dated no earlier than the day of the merge base of base and head. Empty for a push.
+  known:
+    description: Space-separated git ref patterns of the long-lived branches; a rule ID found at one of their refs is not new. Empty knows none.
+    default: ""
+  exclude:
+    description: The ref left out of known, the branch being checked, so a push to it is still judged.
     default: ""
 
 runs:
@@ -27,7 +30,8 @@ runs:
       env:
         FILES: ${{ inputs.files }}
         BASE: ${{ inputs.base }}
-        HEAD_SHA: ${{ inputs.head }}
+        KNOWN: ${{ inputs.known }}
+        EXCLUDE: ${{ inputs.exclude }}
       run: |
         read -ra patterns <<< "$FILES"
-        "$RUNNER_TEMP/rule-dates" check -base "$BASE" -head "$HEAD_SHA" "${patterns[@]}"
+        "$RUNNER_TEMP/rule-dates" check -base "$BASE" -known "$KNOWN" -exclude "$EXCLUDE" "${patterns[@]}"
