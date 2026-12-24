@@ -41,7 +41,10 @@ func TestCheckKnowsRulesOnLongLivedBranches(t *testing.T) {
 	}
 	// fetched mirrors the branches into refs/remotes/origin/, as checkout with fetch-depth 0 does.
 	fetched := func() {
-		for _, b := range []string{"main", "epic/x", "feat/old"} {
+		for _, b := range []string{"main", "epic/x", "epic/a", "feat/old", "feat/dup"} {
+			if exec.Command("git", "-C", dir, "rev-parse", "-q", "--verify", "refs/heads/"+b).Run() != nil {
+				continue
+			}
 			gitIn("2026-12-24", "update-ref", "refs/remotes/origin/"+b, "refs/heads/"+b)
 		}
 	}
@@ -96,6 +99,9 @@ func TestCheckKnowsRulesOnLongLivedBranches(t *testing.T) {
 	if code, out := check("-base", "main", "-known", known, "-exclude", "refs/remotes/origin/main"); code != 0 {
 		t.Fatalf("epic → main after a sync exit %d: %s", code, out)
 	}
+	if code, out := check("-base", "main"); code != 1 || !strings.Contains(out, "P-5 is new but dated 2026-12-10") {
+		t.Fatalf("epic → main after a sync with nothing known exit %d: %s", code, out)
+	}
 
 	pr("epic/x", "feat/old")
 	if code, out := check("-base", "epic/x", "-known", known, "-exclude", "refs/remotes/origin/epic/x"); code != 1 || !strings.Contains(out, "P-9 is new but dated 2026-12-02") {
@@ -109,7 +115,20 @@ func TestCheckKnowsRulesOnLongLivedBranches(t *testing.T) {
 		t.Fatalf("backdated push to main exit %d: %s", code, out)
 	}
 
-	if code, out := check("-base", "main^", "-known", "--bogus"); code != 2 {
-		t.Fatalf("bad ref pattern exit %d: %s", code, out)
+	// The same ID on an epic with another added date does not make a backdated copy known.
+	gitIn("2026-12-24", "checkout", "-q", "-b", "epic/a", "main")
+	add("2026-12-24", "epic.md", "- **G-X-5** 2026-12-10 · On epic/a.")
+	gitIn("2026-12-24", "checkout", "-q", "-b", "feat/dup", "main")
+	add("2026-12-24", "feat.md", "- **G-X-5** 2026-12-01 · Backdated copy.")
+	fetched()
+	pr("main", "feat/dup")
+	if code, out := check("-base", "main", "-known", known, "-exclude", "refs/remotes/origin/main"); code != 1 || !strings.Contains(out, "G-X-5 is new but dated 2026-12-01") {
+		t.Fatalf("backdated copy of a known ID exit %d: %s", code, out)
+	}
+
+	for _, args := range [][]string{{"-known", "--bogus"}, {"-known", "origin/main"}, {"-exclude", "main"}} {
+		if code, out := check(append([]string{"-base", "main"}, args...)...); code != 2 || !strings.Contains(out, "starting with refs/") {
+			t.Fatalf("check %v exit %d: %s", args, code, out)
+		}
 	}
 }

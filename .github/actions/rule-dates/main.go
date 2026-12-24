@@ -26,8 +26,9 @@ Flags:
   -base <rev>          check: compare with this revision (a pull request's base, or a push's before;
                        empty or all zeros: no base, the dates only)
   -known <patterns>    check: git ref patterns of the long-lived branches (the default branch, epic/*), space-separated
-                       or repeated; a rule ID found at one of their refs is not new, as it was checked where it landed
-  -exclude <ref>       check: a ref left out of -known, the branch being checked, so a push to it is still judged
+                       or repeated, each starting with refs/; a rule with the same ID and added date at one of their
+                       refs is not new, as it was checked where it landed
+  -exclude <ref>       check: a ref (refs/…) left out of -known, the branch being checked, so a push to it is still judged
   -today <YYYY-MM-DD>  check: the day a change is dated (default: today, UTC)
   -rev <rev>           backfill: read history up to this revision (default: HEAD)
   -write               backfill: write the dates into the files
@@ -81,13 +82,19 @@ func run(args []string, dir string, stdout, stderr io.Writer) int {
 }
 
 func check(dir, base string, known []string, exclude, today string, patterns []string, out io.Writer) (int, error) {
+	for _, ref := range append(known, exclude) {
+		// A ref that is no full ref name could be read by git as an option or match by accident.
+		if ref != "" && !strings.HasPrefix(ref, "refs/") {
+			return 0, fmt.Errorf("-known and -exclude take full ref names starting with refs/, not %q", ref)
+		}
+	}
 	head, err := WorkFiles(dir, patterns)
 	if err != nil {
 		return 0, err
 	}
 	var before Files
 	var baseDay string
-	var landed []string
+	var landed []Landed
 	// A push that opens a branch has an all-zero before: there is nothing to compare with.
 	if strings.Trim(base, "0") != "" {
 		if before, err = RevFiles(dir, base, patterns); err != nil {
@@ -96,7 +103,7 @@ func check(dir, base string, known []string, exclude, today string, patterns []s
 		if baseDay, err = CommitDay(dir, base); err != nil {
 			return 0, err
 		}
-		if landed, err = KnownIDs(dir, known, exclude, patterns); err != nil {
+		if landed, err = Known(dir, known, exclude, patterns); err != nil {
 			return 0, err
 		}
 	}

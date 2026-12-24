@@ -108,8 +108,8 @@ func CommitDay(dir, rev string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// KnownIDs lists the rule IDs at every ref matching refPatterns but exclude; no match means none is known.
-func KnownIDs(dir string, refPatterns []string, exclude string, patterns []string) ([]string, error) {
+// Known lists the rules, ID and added date, at every ref matching refPatterns but exclude; no match means none.
+func Known(dir string, refPatterns []string, exclude string, patterns []string) ([]Landed, error) {
 	if len(refPatterns) == 0 {
 		return nil, nil
 	}
@@ -117,7 +117,7 @@ func KnownIDs(dir string, refPatterns []string, exclude string, patterns []strin
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
+	var known []Landed
 	for _, ref := range strings.Fields(out) {
 		if ref == exclude {
 			continue
@@ -127,9 +127,11 @@ func KnownIDs(dir string, refPatterns []string, exclude string, patterns []strin
 			return nil, err
 		}
 		rules, _ := index(files)
-		ids = append(ids, sortedIDs(rules)...)
+		for _, id := range sortedIDs(rules) {
+			known = append(known, Landed{id, rules[id].Added})
+		}
 	}
-	return ids, nil
+	return known, nil
 }
 
 // sortedPaths gives the paths of files in a stable order.
