@@ -8,6 +8,9 @@ inputs:
   base:
     description: The revision to compare with, a pull request's base or a push's before. Empty or all zeros checks the dates only.
     default: ""
+  head:
+    description: A pull request's head sha; a new rule is then dated no earlier than the day of the merge base of base and head. Empty for a push.
+    default: ""
 
 runs:
   using: composite
@@ -24,6 +27,7 @@ runs:
       env:
         FILES: ${{ inputs.files }}
         BASE: ${{ inputs.base }}
+        HEAD_SHA: ${{ inputs.head }}
       run: |
         read -ra patterns <<< "$FILES"
-        "$RUNNER_TEMP/rule-dates" check -base "$BASE" "${patterns[@]}"
+        "$RUNNER_TEMP/rule-dates" check -base "$BASE" -head "$HEAD_SHA" "${patterns[@]}"

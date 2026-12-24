@@ -25,6 +25,8 @@ Commands:
 Flags:
   -base <rev>          check: compare with this revision (a pull request's base, or a push's before;
                        empty or all zeros: no base, the dates only)
+  -head <rev>          check: a pull request's head; a new rule is then dated no earlier than the day of
+                       the merge base of -base and -head, not the base's last commit (empty: a push, the base's day)
   -today <YYYY-MM-DD>  check: the day a change is dated (default: today, UTC)
   -rev <rev>           backfill: read history up to this revision (default: HEAD)
   -write               backfill: write the dates into the files
@@ -45,6 +47,7 @@ func run(args []string, dir string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	base := fs.String("base", "", "")
+	head := fs.String("head", "", "")
 	today := fs.String("today", time.Now().UTC().Format(time.DateOnly), "")
 	rev := fs.String("rev", "HEAD", "")
 	write := fs.Bool("write", false, "")
@@ -60,7 +63,7 @@ func run(args []string, dir string, stdout, stderr io.Writer) int {
 	code := 0
 	switch args[0] {
 	case "check":
-		code, err = check(dir, *base, *today, patterns, stdout)
+		code, err = check(dir, *base, *head, *today, patterns, stdout)
 	case "backfill":
 		code, err = backfill(dir, *rev, *write, patterns, stdout)
 	default:
@@ -74,8 +77,8 @@ func run(args []string, dir string, stdout, stderr io.Writer) int {
 	return code
 }
 
-func check(dir, base, today string, patterns []string, out io.Writer) (int, error) {
-	head, err := WorkFiles(dir, patterns)
+func check(dir, base, head, today string, patterns []string, out io.Writer) (int, error) {
+	work, err := WorkFiles(dir, patterns)
 	if err != nil {
 		return 0, err
 	}
@@ -86,11 +89,11 @@ func check(dir, base, today string, patterns []string, out io.Writer) (int, erro
 		if before, err = RevFiles(dir, base, patterns); err != nil {
 			return 0, err
 		}
-		if baseDay, err = CommitDay(dir, base); err != nil {
+		if baseDay, err = baseDayOf(dir, base, head, out); err != nil {
 			return 0, err
 		}
 	}
-	problems := Check(before, baseDay, head, today)
+	problems := Check(before, baseDay, work, today)
 	for _, p := range problems {
 		fmt.Fprintln(out, p)
 	}
@@ -98,8 +101,22 @@ func check(dir, base, today string, patterns []string, out io.Writer) (int, erro
 		fmt.Fprintf(out, "%d problem(s); see G-CON-8\n", len(problems))
 		return 1, nil
 	}
-	fmt.Fprintf(out, "rule dates fine in %d file(s)\n", len(head))
+	fmt.Fprintf(out, "rule dates fine in %d file(s)\n", len(work))
 	return 0, nil
+}
+
+// baseDayOf is a pull request's merge-base day, so a rule merged in from the other side passes; a push's base day.
+func baseDayOf(dir, base, head string, out io.Writer) (string, error) {
+	if head == "" {
+		return CommitDay(dir, base)
+	}
+	mb, err := git(dir, "merge-base", base, head)
+	if err != nil {
+		// No common history: the base's own day is the strictest fair choice.
+		fmt.Fprintf(out, "no merge base of %s and %s; new rules are judged against the base's last commit\n", base, head)
+		return CommitDay(dir, base)
+	}
+	return CommitDay(dir, strings.TrimSpace(mb))
 }
 
 func backfill(dir, rev string, write bool, patterns []string, out io.Writer) (int, error) {
