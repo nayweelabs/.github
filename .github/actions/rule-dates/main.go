@@ -25,6 +25,10 @@ Commands:
 Flags:
   -base <rev>          check: compare with this revision (a pull request's base, or a push's before;
                        empty or all zeros: no base, the dates only)
+  -known <patterns>    check: git ref patterns of the long-lived branches (the default branch, epic/*), space-separated
+                       or repeated, each starting with refs/; a rule with the same ID and added date at one of their
+                       refs is not new, as it was checked where it landed
+  -exclude <ref>       check: a ref (refs/…) left out of -known, the branch being checked, so a push to it is still judged
   -today <YYYY-MM-DD>  check: the day a change is dated (default: today, UTC)
   -rev <rev>           backfill: read history up to this revision (default: HEAD)
   -write               backfill: write the dates into the files
@@ -45,6 +49,9 @@ func run(args []string, dir string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	base := fs.String("base", "", "")
+	var known []string
+	fs.Func("known", "", func(v string) error { known = append(known, strings.Fields(v)...); return nil })
+	exclude := fs.String("exclude", "", "")
 	today := fs.String("today", time.Now().UTC().Format(time.DateOnly), "")
 	rev := fs.String("rev", "HEAD", "")
 	write := fs.Bool("write", false, "")
@@ -60,7 +67,7 @@ func run(args []string, dir string, stdout, stderr io.Writer) int {
 	code := 0
 	switch args[0] {
 	case "check":
-		code, err = check(dir, *base, *today, patterns, stdout)
+		code, err = check(dir, *base, known, *exclude, *today, patterns, stdout)
 	case "backfill":
 		code, err = backfill(dir, *rev, *write, patterns, stdout)
 	default:
@@ -74,13 +81,20 @@ func run(args []string, dir string, stdout, stderr io.Writer) int {
 	return code
 }
 
-func check(dir, base, today string, patterns []string, out io.Writer) (int, error) {
+func check(dir, base string, known []string, exclude, today string, patterns []string, out io.Writer) (int, error) {
+	for _, ref := range append(known, exclude) {
+		// A ref that is no full ref name could be read by git as an option or match by accident.
+		if ref != "" && !strings.HasPrefix(ref, "refs/") {
+			return 0, fmt.Errorf("-known and -exclude take full ref names starting with refs/, not %q", ref)
+		}
+	}
 	head, err := WorkFiles(dir, patterns)
 	if err != nil {
 		return 0, err
 	}
 	var before Files
 	var baseDay string
+	var landed []Landed
 	// A push that opens a branch has an all-zero before: there is nothing to compare with.
 	if strings.Trim(base, "0") != "" {
 		if before, err = RevFiles(dir, base, patterns); err != nil {
@@ -89,8 +103,11 @@ func check(dir, base, today string, patterns []string, out io.Writer) (int, erro
 		if baseDay, err = CommitDay(dir, base); err != nil {
 			return 0, err
 		}
+		if landed, err = Known(dir, known, exclude, patterns); err != nil {
+			return 0, err
+		}
 	}
-	problems := Check(before, baseDay, head, today)
+	problems := Check(before, baseDay, head, today, landed...)
 	for _, p := range problems {
 		fmt.Fprintln(out, p)
 	}

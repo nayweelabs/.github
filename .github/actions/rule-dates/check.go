@@ -37,7 +37,14 @@ func usedTwice(rules map[string]placed, again placed) string {
 // baseDay is the day of the base's last commit; a new rule is dated no earlier, except in the one-time backfill
 // of a file that had no rule IDs at the base. The dates of every rule are checked as usual: real, not in the future. A project's override may go away:
 // the org rule then holds again.
-func Check(base Files, baseDay string, head Files, today string) []string {
+// Landed is a rule ID with its added date, as found on a long-lived branch.
+type Landed struct {
+	ID    string
+	Added string
+}
+
+// known lists rules already on a long-lived branch; one with the same ID and added date was checked there, so it is not new.
+func Check(base Files, baseDay string, head Files, today string, known ...Landed) []string {
 	now, twice := index(head)
 	var problems []string
 	for _, again := range twice {
@@ -56,6 +63,10 @@ func Check(base Files, baseDay string, head Files, today string) []string {
 		return problems
 	}
 	before, _ := index(base)
+	landed := map[Landed]bool{}
+	for _, k := range known {
+		landed[k] = true
+	}
 	ruled := map[string]bool{}
 	for _, b := range before {
 		ruled[b.Path] = true
@@ -66,7 +77,7 @@ func Check(base Files, baseDay string, head Files, today string) []string {
 		if _, ok := before[id]; !ok && !ruled[cur.Path] && cur.Added != "" && cur.Added < baseDay {
 			continue
 		}
-		if _, ok := before[id]; !ok && cur.Added != "" && cur.Added < baseDay {
+		if _, ok := before[id]; !ok && !landed[Landed{id, cur.Added}] && cur.Added != "" && cur.Added < baseDay {
 			problems = append(problems, fmt.Sprintf("%s:%d: %s is new but dated %s, before the base's last commit on %s; a new rule carries the day it is added, %s", cur.Path, cur.Line+1, id, cur.Added, baseDay, today))
 		}
 	}

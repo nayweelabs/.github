@@ -65,6 +65,11 @@ func TestApplyDatesKnownRulesAndReportsTheRest(t *testing.T) {
 // TestBackfillThenCheckOnARealRepository runs both commands the way CI and the owner do.
 func TestBackfillThenCheckOnARealRepository(t *testing.T) {
 	dir := t.TempDir()
+	// The git that run() starts reads no config of the real HOME either.
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, "gitconfig"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	gitIn := func(date string, args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", args...)
