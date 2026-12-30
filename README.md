@@ -18,7 +18,7 @@ A tag pushed with `GITHUB_TOKEN` starts no other workflow, so everything happens
 
 | Commit since the last tag | Release |
 |---|---|
-| `!` after the type or scope (`feat!:`, `fix(cli)!:`), or a `BREAKING CHANGE:` line in the body | MAJOR |
+| `!` after the type or scope (`feat!:`, `fix(cli)!:`), or a `BREAKING CHANGE:` line in the body | MAJOR (MINOR in `v0.x`) |
 | `feat` | MINOR |
 | `fix`, `perf`, `revert` | PATCH |
 | `docs`, `chore`, `style`, `test`, `ci`, `build`, `refactor`, or not Conventional | none |
@@ -28,7 +28,7 @@ The highest one wins. No tag yet: the first release is `v0.1.0`.
 - `perf` is a patch: users get a faster product, which is a change they can see.
 - `refactor` is no release: by its meaning nothing changes for users. If it does, it is a `fix` or `feat`.
 - `revert` is a patch: it takes back something users already have.
-- A breaking change in `v0.x` goes to `v1.0.0`. V-3 has no exception for `v0.x`, and a breaking change should be seen.
+- A breaking change in `v0.x` is a minor, by V-3: `v0.5.0` goes to `v0.6.0`, not `v1.0.0`.
 - A Go module going to `v2.0.0` or above must also change its module path to `.../v2` in that pull request.
 
 The script is `.github/scripts/next-version.sh`. Test it with `bash .github/scripts/next-version_test.sh`.
