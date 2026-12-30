@@ -62,6 +62,8 @@ if [ -z "$last" ]; then
   next=0.1.0
 else
   IFS=. read -r major minor patch <<<"${last#v}"
+  # In v0.Y.Z a breaking change is a minor (V-3).
+  [ "$major" -gt 0 ] || [ "$bump" -lt 3 ] || bump=2
   case $bump in
     3) next="$((major + 1)).0.0" ;;
     2) next="$major.$((minor + 1)).0" ;;

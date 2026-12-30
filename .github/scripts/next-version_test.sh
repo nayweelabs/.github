@@ -60,7 +60,16 @@ repo; commit "feat: start"; tag v1.2.3; commit "fix(cli)!: exit codes"
 expect "a scope with ! is a major" v2.0.0
 
 repo; commit "feat: start"; tag v0.5.0; commit "feat!: new format"
-expect "a breaking change in v0.x is a major" v1.0.0
+expect "a breaking change in v0.x is a minor" v0.6.0
+
+repo; commit "feat: start"; tag v0.5.0; commit "fix: rename the flag" "BREAKING CHANGE: --old is gone"
+expect "BREAKING CHANGE in the body in v0.x is a minor" v0.6.0
+
+repo; commit "feat: start"; tag v0.5.2; commit "fix(x)!: exit codes"
+expect "a scope with ! in v0.x is a minor" v0.6.0
+
+repo; commit "feat: start"; tag v0.5.0; commit "feat!: new format"
+expect "a breaking candidate in v0.x is a minor" v0.6.0-rc.1 --rc
 
 repo; commit "feat: start"; tag v0.5.0; commit "feat: more"
 expect "feat in v0.x is a minor" v0.6.0
