@@ -191,18 +191,28 @@ The checker is a small Go program in `.github/actions/rule-dates`; `go run . hel
 
 `.github/workflows/downstream.yml` runs each sold product's tests against a shared part's pull request (mankit, contracts, ui-kit, rule-kit), before it merges:
 
-1. It reads the sold products from the constitution's `product-lines.yaml`, the keys under `products:`; the product `designer` is the repository `nayweelabs/designer`.
+1. It reads the sold products from the constitution's `product-lines.yaml`, the keys under `products:`; the product `designer` is the repository `nayweelabs/designer`. A missing file, a missing `products:` key, or entries it can't read (another indent than two spaces, a list) fail the check; only a `products:` with no entries, commented-out ones aside, is no products.
 2. For each, it checks out the product's `main` and the pull request's head, and points the product at the head:
-   - Go: `go mod edit -replace <module>=<head>` and `go mod tidy`, in each of the product's `go.mod` folders that requires the module path the head's `go.mod` names. A head that changed the major path (`/v6`) is not used by the product: the summary says so, and it passes.
-   - npm: the dependency named as the head's `package.json` names itself is set to `github:<owner>/<repo>#<head sha>`, and the lockfile follows it.
-3. It runs the product's tests: `pnpm install` and `pnpm check` when it has a `package.json`, else `go vet` and `go test` in each module. A product that uses the part in neither way passes, and the summary says so.
-4. A red product fails the check. When the pull request's title is breaking (`feat!:`, `fix(api)!:`, the syntax of `next-version.sh`), it does not: the summary names each red product, which keeps its old pin and needs a card for its move. The workflow makes no card; the app is read-only.
+   - Go: `go mod edit -replace <module>=<head>` and `go mod tidy`, in each of the product's `go.mod` folders that requires the module path the head's `go.mod` names. A head that changed the major path (`/v6`) is not used by the product: it passes, and the summary says "new major path; <product> stays on v<N>".
+   - npm: the dependency named as the head's `package.json` names itself, in the product's `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies`, is set to `github:<owner>/<repo>#<head sha>`, and the lockfile follows it.
+3. It sets the product up, as its own step: `pnpm install` when it has a `package.json`, and `go mod download` in each module.
+4. It runs the product's tests: `pnpm check` when its `package.json` has a `check` script, else `go vet` and `go test` in each module. A product that uses the part in neither way passes, and the summary says so.
+5. The verdict reads the pointing, the set-up and the tests apart:
+   - The pointing or the tests red fail the check, each in its own words: a head that removed a package makes `go mod tidy` fail while pointing, before any test runs.
+   - When the pull request's title is breaking, they do not: the summary names each red product, which keeps its old pin, and says "a card is needed for <product>'s move; the seat that merges this makes it". Cards are made by hand: the workflow makes none, the app is read-only.
+   - A failed set-up fails the check even under a breaking title, as "could not set up <product>": it is the runner's or the network's fault, not the change's.
+   - Breaking is only the title's `!` (`feat!:`, `fix(api)!:`): the title is the squash subject. A `BREAKING CHANGE:` line in the body is not read, unlike in `next-version.sh`.
 
 | Input | Default | What it does |
 |---|---|---|
 | `dependencies` | `contracts,mankit,rule-kit,ui-kit` | The org's repositories a product fetches besides itself and the part, comma separated, without the owner |
+| `ref` | `main` | The ref of `nayweelabs/.github` whose script the jobs run. A caller sets it to the same sha it pins in `uses:` |
 
 Secret: `NW_READ_APP_KEY`, required, with the variable `NW_READ_APP_CLIENT_ID` (private-go, above). The token reads `constitution`, each product, the part and `dependencies`.
+
+A product's own conventions, with the fallbacks: `docker/node-major.sh` prints the Node major its image builds on, else Node is `lts/*`; `pnpm check` is its web tests, else the Go modules' `go vet` and `go test` run, and a product with neither fails.
+
+Not yet proven on the runner: pnpm fetching a private npm git head (`github:<owner>/<repo>#<sha>`) through the `insteadOf` token rule. The first ui-kit caller proves it.
 
 In a shared part, as `.github/workflows/downstream.yml`:
 
@@ -213,12 +223,15 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, edited]
 jobs:
   downstream:
-    if: github.event.pull_request.draft == false
-    uses: nayweelabs/.github/.github/workflows/downstream.yml@main
+    if: github.event.pull_request.draft == false && (github.event.action != 'edited' || github.event.changes.title != null)
+    concurrency: { group: downstream-${{ github.event.pull_request.number }}, cancel-in-progress: true }
+    uses: nayweelabs/.github/.github/workflows/downstream.yml@0123456789abcdef0123456789abcdef01234567 # v1.2.3
+    with:
+      ref: 0123456789abcdef0123456789abcdef01234567
     secrets: inherit
 ```
 
-`edited` runs it again when the title changes, so marking a change breaking is seen. The rules are `.github/scripts/downstream.sh`; test them with `bash .github/scripts/downstream_test.sh`.
+`edited` runs it again when the title changes, so marking a change breaking is seen; an edit of the body only is skipped. The concurrency is on the job, so a skipped body edit never cancels a running check; a new push cancels the older run of the same pull request. The rules are `.github/scripts/downstream.sh`; test them with `bash .github/scripts/downstream_test.sh`.
 
 ## License
 
