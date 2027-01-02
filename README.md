@@ -1,6 +1,6 @@
 # nayweelabs/.github
 
-The org's shared workflows: the release pipeline, and the rule-date check (G-CON-8). A merge to `main` releases by itself (V-7): nobody tags by hand.
+The org's shared workflows: the release pipeline, the rule-date check (G-CON-8), and `downstream`, the sold products' tests on a shared part's pull request (V-12). A merge to `main` releases by itself (V-7): nobody tags by hand.
 
 ## How it works
 
@@ -186,6 +186,39 @@ A rule changed on the day it was added shows only that day (`OmitSameDayChanged`
 `.github/workflows/rule-dates.yml` runs on every pull request and every push to `main`, comparing with the pull request's base or the commit before the push. It fails a rule without a date, a new rule dated before the base's last commit, a text change whose changed date is not later than the one before (or today), a changed date moved while the text stayed, a moved added date, a rule dropped instead of marked `Removed.`, a reused removed ID, and a list item that opens with a bold rule ID but is not written `- **ID** <date> · <text>` at the start of a line. A rule is not new when the same ID with the same added date is already on the default branch or an `epic/` branch, other than the branch being checked: it was checked where it landed. So the pull request that merges `main` into an epic, or an epic into `main`, passes. The push to `main` after a squash merge whose epic branch is already deleted can still fail, as it did before. A file with no rule IDs at the base is exempt from the new-rule date: that one-time backfill keeps the real dates. Any change to a rule's words is a text change, a re-wrap or an added space inside a line too; only trailing spaces and line endings are ignored. To adopt it, copy `templates/rule-dates.yml` into the repository; the org constitution passes `files: tech-stack.md`.
 
 The checker is a small Go program in `.github/actions/rule-dates`; `go run . help` there shows its commands. `backfill` dates every rule once from git: added is the first commit on `main` holding the ID, changed is the last commit that changed its text. It shows the lines it would change; `-write` writes them. Test it with `go test ./...` in that folder.
+
+## Downstream (V-12)
+
+`.github/workflows/downstream.yml` runs each sold product's tests against a shared part's pull request (mankit, contracts, ui-kit, rule-kit), before it merges:
+
+1. It reads the sold products from the constitution's `product-lines.yaml`, the keys under `products:`; the product `designer` is the repository `nayweelabs/designer`.
+2. For each, it checks out the product's `main` and the pull request's head, and points the product at the head:
+   - Go: `go mod edit -replace <module>=<head>` and `go mod tidy`, in each of the product's `go.mod` folders that requires the module path the head's `go.mod` names. A head that changed the major path (`/v6`) is not used by the product: the summary says so, and it passes.
+   - npm: the dependency named as the head's `package.json` names itself is set to `github:<owner>/<repo>#<head sha>`, and the lockfile follows it.
+3. It runs the product's tests: `pnpm install` and `pnpm check` when it has a `package.json`, else `go vet` and `go test` in each module. A product that uses the part in neither way passes, and the summary says so.
+4. A red product fails the check. When the pull request's title is breaking (`feat!:`, `fix(api)!:`, the syntax of `next-version.sh`), it does not: the summary names each red product, which keeps its old pin and needs a card for its move. The workflow makes no card; the app is read-only.
+
+| Input | Default | What it does |
+|---|---|---|
+| `dependencies` | `contracts,mankit,rule-kit,ui-kit` | The org's repositories a product fetches besides itself and the part, comma separated, without the owner |
+
+Secret: `NW_READ_APP_KEY`, required, with the variable `NW_READ_APP_CLIENT_ID` (private-go, above). The token reads `constitution`, each product, the part and `dependencies`.
+
+In a shared part, as `.github/workflows/downstream.yml`:
+
+```yaml
+name: downstream
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+jobs:
+  downstream:
+    if: github.event.pull_request.draft == false
+    uses: nayweelabs/.github/.github/workflows/downstream.yml@main
+    secrets: inherit
+```
+
+`edited` runs it again when the title changes, so marking a change breaking is seen. The rules are `.github/scripts/downstream.sh`; test them with `bash .github/scripts/downstream_test.sh`.
 
 ## License
 

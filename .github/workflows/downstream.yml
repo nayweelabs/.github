@@ -1,0 +1,200 @@
+name: downstream
+
+# V-12: a shared part's pull request runs each sold product's tests against its head before it merges.
+# A red product fails the check, unless the title is breaking (feat!): then the summary names the product that needs a card for its move.
+on:
+  workflow_call:
+    inputs:
+      dependencies:
+        description: "The org's repositories a product fetches besides itself and this part, comma separated, without the owner: the shared parts."
+        type: string
+        default: contracts,mankit,rule-kit,ui-kit
+    secrets:
+      NW_READ_APP_KEY:
+        description: "The org's read-only app key, with the variable NW_READ_APP_CLIENT_ID (.github/actions/private-go). Pass it with secrets: inherit or by name."
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  products:
+    name: local · sold products
+    runs-on: [self-hosted, eg-linux]
+    timeout-minutes: 10
+    outputs:
+      products: ${{ steps.read.outputs.products }}
+      breaking: ${{ steps.read.outputs.breaking }}
+    steps:
+      # The rules live in this repository's main, as the workflow the caller names does.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: nayweelabs/.github
+          ref: main
+          path: nw-github
+          sparse-checkout: .github/scripts
+      - id: app
+        uses: nayweelabs/.github/.github/actions/private-go@main
+        with:
+          client-id: ${{ vars.NW_READ_APP_CLIENT_ID }}
+          private-key: ${{ secrets.NW_READ_APP_KEY }}
+          repositories: constitution
+      # The one list of sold products (V-10).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: nayweelabs/constitution
+          token: ${{ steps.app.outputs.token }}
+          path: constitution
+          sparse-checkout: product-lines.yaml
+          sparse-checkout-cone-mode: false
+      - id: read
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          echo "products=$(bash nw-github/.github/scripts/downstream.sh products constitution/product-lines.yaml)" >> "$GITHUB_OUTPUT"
+          echo "breaking=$(bash nw-github/.github/scripts/downstream.sh breaking "$TITLE")" >> "$GITHUB_OUTPUT"
+
+  product:
+    needs: products
+    if: needs.products.outputs.products != '[]'
+    name: local · ${{ matrix.product }}
+    runs-on: [self-hosted, eg-linux]
+    # The product's own suite gets the room its own ci.yml gives it (designer: 60).
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        product: ${{ fromJSON(needs.products.outputs.products) }}
+    env:
+      PRODUCT: ${{ matrix.product }}
+      PART: ${{ github.repository }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      BREAKING: ${{ needs.products.outputs.breaking }}
+      SCRIPT: nw-github/.github/scripts/downstream.sh
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: nayweelabs/.github
+          ref: main
+          path: nw-github
+          sparse-checkout: .github/scripts
+      - id: repos
+        env:
+          DEPENDENCIES: ${{ inputs.dependencies }}
+        run: echo "list=$(bash "$SCRIPT" repositories "$PRODUCT" "${PART#*/}" "$DEPENDENCIES")" >> "$GITHUB_OUTPUT"
+      - id: app
+        uses: nayweelabs/.github/.github/actions/private-go@main
+        with:
+          client-id: ${{ vars.NW_READ_APP_CLIENT_ID }}
+          private-key: ${{ secrets.NW_READ_APP_KEY }}
+          repositories: ${{ steps.repos.outputs.list }}
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: nayweelabs/${{ matrix.product }}
+          ref: main
+          token: ${{ steps.app.outputs.token }}
+          path: product
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ env.HEAD_SHA }}
+          token: ${{ steps.app.outputs.token }}
+          path: part
+      - id: plan
+        run: |
+          plan=$(bash "$SCRIPT" plan "$GITHUB_WORKSPACE/product" "$GITHUB_WORKSPACE/part" "$PART" "$HEAD_SHA")
+          printf '%s\n' "$plan"
+          notes=$(printf '%s\n' "$plan" | sed -n 's/^note //p')
+          [ -z "$notes" ] || printf -- '- %s: %s\n' "$PRODUCT" "$notes" >> "$GITHUB_STEP_SUMMARY"
+          if printf '%s\n' "$plan" | grep -qE '^(go|npm) '; then
+            { echo 'plan<<EOF'; printf '%s\n' "$plan"; echo EOF; } >> "$GITHUB_OUTPUT"
+            echo "uses=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$PRODUCT does not use $PART: nothing to test."
+            echo "- $PRODUCT does not use $PART: nothing to test." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # pnpm over git reads a private package by its ssh address; the same token rule as private-go's, for those addresses too.
+      - if: steps.plan.outputs.uses == 'true'
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          n=${GIT_CONFIG_COUNT:-0}
+          {
+            echo "GIT_CONFIG_KEY_$n=url.https://x-access-token:${TOKEN}@github.com/nayweelabs/.insteadOf"
+            echo "GIT_CONFIG_VALUE_$n=git@github.com:nayweelabs/"
+            echo "GIT_CONFIG_KEY_$((n + 1))=url.https://x-access-token:${TOKEN}@github.com/nayweelabs/.insteadOf"
+            echo "GIT_CONFIG_VALUE_$((n + 1))=ssh://git@github.com/nayweelabs/"
+            echo "GIT_CONFIG_COUNT=$((n + 2))"
+          } >> "$GITHUB_ENV"
+      # The product's own setup, as its ci.yml has it: pnpm 12, the Node its image builds on, the Go of its first go.mod.
+      - id: setup
+        if: steps.plan.outputs.uses == 'true'
+        working-directory: product
+        run: |
+          if [ -f package.json ]; then echo "web=true" >> "$GITHUB_OUTPUT"; fi
+          if [ -f docker/node-major.sh ]; then echo "node=$(sh docker/node-major.sh)" >> "$GITHUB_OUTPUT"; else echo "node=lts/*" >> "$GITHUB_OUTPUT"; fi
+          gomod=$(git ls-files -- go.mod '*/go.mod' | grep -Ev '(^|/)(node_modules|vendor|testdata)/' | head -n1 || true)
+          [ -z "$gomod" ] || echo "gomod=product/$gomod" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        if: steps.setup.outputs.web == 'true'
+        with:
+          version: 12
+      # Actions cache save hangs on our self-hosted runners; the stores stay on the runner.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        if: steps.setup.outputs.web == 'true'
+        with:
+          node-version: ${{ steps.setup.outputs.node }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        if: steps.setup.outputs.gomod != ''
+        with:
+          go-version-file: ${{ steps.setup.outputs.gomod }}
+          cache: false
+      - name: point the product at the head
+        if: steps.plan.outputs.uses == 'true'
+        working-directory: product
+        env:
+          PLAN: ${{ steps.plan.outputs.plan }}
+        run: |
+          printf '%s\n' "$PLAN" | while read -r kind where what spec; do
+            case "$kind" in
+              go) (cd "$where" && go mod edit -replace "$what" && go mod tidy) ;;
+              npm) bash "$GITHUB_WORKSPACE/$SCRIPT" npm-set "$where" "$what" "$spec" ;;
+            esac
+          done
+          git diff --stat
+      - name: the product's tests
+        id: tests
+        if: steps.plan.outputs.uses == 'true'
+        continue-on-error: true
+        working-directory: product
+        env:
+          WEB: ${{ steps.setup.outputs.web }}
+        run: |
+          if [ "$WEB" = true ]; then
+            # The lockfile pins the old part; it follows the head here.
+            pnpm install --no-frozen-lockfile
+            pnpm check
+          else
+            for f in $(git ls-files -- go.mod '*/go.mod' | grep -Ev '(^|/)(node_modules|vendor|testdata)/'); do
+              (cd "$(dirname "$f")" && go vet ./... && go test ./... -count=1)
+            done
+          fi
+      - name: the result
+        if: steps.plan.outputs.uses == 'true'
+        env:
+          OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ]; then
+            echo "- $PRODUCT passes against $PART@$HEAD_SHA." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$BREAKING" = true ]; then
+            echo "- $PRODUCT is red against $PART@$HEAD_SHA. The change is breaking: $PRODUCT keeps its old pin, and a card is needed for $PRODUCT's move to the next major (V-12)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::$PRODUCT is red; a breaking change: a card is needed for $PRODUCT's move."
+          else
+            echo "- $PRODUCT is red against $PART@$HEAD_SHA: make the change compatible, or mark it breaking (V-12)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$PRODUCT's tests fail against this change."
+            exit 1
+          fi
