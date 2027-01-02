@@ -1,6 +1,6 @@
 # nayweelabs/.github
 
-The org's shared workflows: the release pipeline, and the rule-date check (G-CON-8). A merge to `main` releases by itself (V-7): nobody tags by hand.
+The org's shared workflows: the release pipeline, the rule-date check (G-CON-8), and `downstream`, the sold products' tests on a shared part's pull request (V-12). A merge to `main` releases by itself (V-7): nobody tags by hand.
 
 ## How it works
 
@@ -186,6 +186,52 @@ A rule changed on the day it was added shows only that day (`OmitSameDayChanged`
 `.github/workflows/rule-dates.yml` runs on every pull request and every push to `main`, comparing with the pull request's base or the commit before the push. It fails a rule without a date, a new rule dated before the base's last commit, a text change whose changed date is not later than the one before (or today), a changed date moved while the text stayed, a moved added date, a rule dropped instead of marked `Removed.`, a reused removed ID, and a list item that opens with a bold rule ID but is not written `- **ID** <date> · <text>` at the start of a line. A rule is not new when the same ID with the same added date is already on the default branch or an `epic/` branch, other than the branch being checked: it was checked where it landed. So the pull request that merges `main` into an epic, or an epic into `main`, passes. The push to `main` after a squash merge whose epic branch is already deleted can still fail, as it did before. A file with no rule IDs at the base is exempt from the new-rule date: that one-time backfill keeps the real dates. Any change to a rule's words is a text change, a re-wrap or an added space inside a line too; only trailing spaces and line endings are ignored. To adopt it, copy `templates/rule-dates.yml` into the repository; the org constitution passes `files: tech-stack.md`.
 
 The checker is a small Go program in `.github/actions/rule-dates`; `go run . help` there shows its commands. `backfill` dates every rule once from git: added is the first commit on `main` holding the ID, changed is the last commit that changed its text. It shows the lines it would change; `-write` writes them. Test it with `go test ./...` in that folder.
+
+## Downstream (V-12)
+
+`.github/workflows/downstream.yml` runs each sold product's tests against a shared part's pull request (mankit, contracts, ui-kit, rule-kit), before it merges:
+
+1. It reads the sold products from the constitution's `product-lines.yaml`, the keys under `products:`; the product `alpha` is the repository `nayweelabs/alpha`. A missing file, a missing `products:` key, or entries it can't read (another indent than two spaces, a list) fail the check; only a `products:` with no entries, commented-out ones aside, is no products.
+2. For each, it checks out the product's `main` and the pull request's head, and points the product at the head:
+   - Go: `go mod edit -replace <module>=<head>` and `go mod tidy`, in each of the product's `go.mod` folders that requires the module path the head's `go.mod` names. A head that changed the major path (`/v6`) is not used by the product: it passes, and the summary says "new major path; <product> stays on v<N>".
+   - npm: the dependency named as the head's `package.json` names itself, in the product's `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies`, is set to `github:<owner>/<repo>#<head sha>`, and the lockfile follows it.
+3. It sets the product up, as its own step: `pnpm install` when it has a `package.json`, and `go mod download` in each module.
+4. It runs the product's tests: `pnpm check` when its `package.json` has a `check` script, else `go vet` and `go test` in each module. A product that uses the part in neither way passes, and the summary says so.
+5. The verdict reads the pointing, the set-up and the tests apart:
+   - The pointing or the tests red fail the check, each in its own words: a head that removed a package makes `go mod tidy` fail while pointing, before any test runs.
+   - When the pull request's title is breaking, they do not: the summary names each red product, which keeps its old pin, and says "a card is needed for <product>'s move; the seat that merges this makes it". Cards are made by hand: the workflow makes none, the app is read-only.
+   - A failed set-up fails the check even under a breaking title, as "could not set up <product>": it is the runner's or the network's fault, not the change's.
+   - Breaking is only the title's `!` (`feat!:`, `fix(api)!:`): the title is the squash subject. A `BREAKING CHANGE:` line in the body is not read, unlike in `next-version.sh`.
+
+| Input | Default | What it does |
+|---|---|---|
+| `dependencies` | `contracts,mankit,rule-kit,ui-kit` | The org's repositories a product fetches besides itself and the part, comma separated, without the owner |
+| `ref` | `main` | The ref of `nayweelabs/.github` whose script the jobs run. A caller sets it to the same sha it pins in `uses:` |
+
+Secret: `NW_READ_APP_KEY`, required, with the variable `NW_READ_APP_CLIENT_ID` (private-go, above). The token reads `constitution`, each product, the part and `dependencies`.
+
+A product's own conventions, with the fallbacks: `docker/node-major.sh` prints the Node major its image builds on, else Node is `lts/*`; `pnpm check` is its web tests, else the Go modules' `go vet` and `go test` run, and a product with neither fails.
+
+Not yet proven on the runner: pnpm fetching a private npm git head (`github:<owner>/<repo>#<sha>`) through the `insteadOf` token rule. The first ui-kit caller proves it.
+
+In a shared part, as `.github/workflows/downstream.yml`:
+
+```yaml
+name: downstream
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+jobs:
+  downstream:
+    if: github.event.pull_request.draft == false && (github.event.action != 'edited' || github.event.changes.title != null)
+    concurrency: { group: downstream-${{ github.event.pull_request.number }}, cancel-in-progress: true }
+    uses: nayweelabs/.github/.github/workflows/downstream.yml@0123456789abcdef0123456789abcdef01234567 # v1.2.3
+    with:
+      ref: 0123456789abcdef0123456789abcdef01234567
+    secrets: inherit
+```
+
+`edited` runs it again when the title changes, so marking a change breaking is seen; an edit of the body only is skipped. The concurrency is on the job, so a skipped body edit never cancels a running check; a new push cancels the older run of the same pull request. The rules are `.github/scripts/downstream.sh`; test them with `bash .github/scripts/downstream_test.sh`.
 
 ## License
 
