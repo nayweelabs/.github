@@ -24,6 +24,7 @@ jobs:
       - run: bash .github/scripts/next-version_test.sh
       - run: bash .github/scripts/image-tags_test.sh
       - run: bash .github/scripts/help-assets_test.sh
+      - run: bash .github/scripts/downstream_test.sh
 
   # A workspace an earlier job left sparse, as an own runner keeps it: after unsparse, actions/checkout fills the whole tree.
   unsparse:
