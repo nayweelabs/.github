@@ -191,7 +191,7 @@ The checker is a small Go program in `.github/actions/rule-dates`; `go run . hel
 
 `.github/workflows/downstream.yml` runs each sold product's tests against a shared part's pull request (mankit, contracts, ui-kit, rule-kit), before it merges:
 
-1. It reads the sold products from the constitution's `product-lines.yaml`, the keys under `products:`; the product `designer` is the repository `nayweelabs/designer`. A missing file, a missing `products:` key, or entries it can't read (another indent than two spaces, a list) fail the check; only a `products:` with no entries, commented-out ones aside, is no products.
+1. It reads the sold products from the constitution's `product-lines.yaml`, the keys under `products:`; the product `alpha` is the repository `nayweelabs/alpha`. A missing file, a missing `products:` key, or entries it can't read (another indent than two spaces, a list) fail the check; only a `products:` with no entries, commented-out ones aside, is no products.
 2. For each, it checks out the product's `main` and the pull request's head, and points the product at the head:
    - Go: `go mod edit -replace <module>=<head>` and `go mod tidy`, in each of the product's `go.mod` folders that requires the module path the head's `go.mod` names. A head that changed the major path (`/v6`) is not used by the product: it passes, and the summary says "new major path; <product> stays on v<N>".
    - npm: the dependency named as the head's `package.json` names itself, in the product's `dependencies`, `devDependencies`, `peerDependencies` or `optionalDependencies`, is set to `github:<owner>/<repo>#<head sha>`, and the lockfile follows it.

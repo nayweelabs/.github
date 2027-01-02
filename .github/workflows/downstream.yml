@@ -127,7 +127,7 @@ jobs:
           if printf '%s\n' "$plan" | grep -qE '^(go|npm) '; then
             { echo 'plan<<EOF'; printf '%s\n' "$plan"; echo EOF; } >> "$GITHUB_OUTPUT"
             echo "uses=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [ -z "$notes" ]; then
             echo "$PRODUCT does not use $PART: nothing to test."
             echo "- $PRODUCT does not use $PART: nothing to test." >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -170,10 +170,22 @@ jobs:
         with:
           go-version-file: ${{ steps.setup.outputs.gomod }}
           cache: false
+      # The product's own Go modules, before pointing: a network or token failure shows here as set-up, so the go mod tidy below fetches only what the head adds.
+      - name: fetch the product's modules
+        id: fetch
+        if: steps.plan.outputs.uses == 'true'
+        continue-on-error: true
+        working-directory: product
+        run: |
+          # No globbing: the list of go.mod files is word-split.
+          set -f
+          for f in $(git ls-files -- go.mod '*/go.mod' | grep -Ev '(^|/)(node_modules|vendor|testdata)/' || true); do
+            (cd "$(dirname "$f")" && go mod download)
+          done
       # A removed package makes go mod tidy fail here: the verdict reads this outcome as it reads the tests'.
       - name: point the product at the head
         id: point
-        if: steps.plan.outputs.uses == 'true'
+        if: steps.fetch.outcome == 'success'
         continue-on-error: true
         working-directory: product
         env:
@@ -228,7 +240,8 @@ jobs:
       - name: the result
         if: steps.plan.outputs.uses == 'true'
         env:
-          POINT: ${{ steps.point.outcome }}
-          INSTALL: ${{ steps.install.outcome }}
+          # A failed fetch is a set-up failure: it reads as pointed, not set up.
+          POINT: ${{ steps.fetch.outcome == 'success' && steps.point.outcome || 'success' }}
+          INSTALL: ${{ steps.fetch.outcome == 'success' && steps.install.outcome || 'failure' }}
           TESTS: ${{ steps.tests.outcome }}
         run: bash "$SCRIPT" verdict "$PRODUCT" "$PART@$HEAD_SHA" "$BREAKING" "$POINT" "$INSTALL" "$TESTS" >> "$GITHUB_STEP_SUMMARY"
